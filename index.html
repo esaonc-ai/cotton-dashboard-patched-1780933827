@@ -478,8 +478,9 @@
       line-height: 1;
       color: #fff;
     }
-    .assignment-panel { margin-bottom: 14px; }
-    .assignment-panel.hidden { display: none; }
+    /* User requested removal of the Auto Suggest square/panel. */
+    .assignment-panel { display: none !important; }
+    .assignment-panel.hidden { display: none !important; }
     .assignment-note {
       padding: 10px 14px;
       color: #c6d5ee;
@@ -1065,32 +1066,46 @@
         renderDetailRows();
       });
     });
-    $("autoSuggestButton").addEventListener("click", () => {
-      if (!previewMode && liveCache_suggestions) {
-        renderLiveSuggestions(liveCache_suggestions);
-        $("assignmentPanel").scrollIntoView({ behavior: "smooth", block: "start" });
-        return;
+    $("autoSuggestButton").addEventListener("click", async () => {
+      // Keep Auto Suggest as a lightweight status action, but do not show the large Auto Suggest square/panel.
+      try {
+        let data = liveCache_suggestions;
+        if (!data && session) data = await post("/api/assignment-suggestions", session);
+        const count = data?.suggestions?.length || 0;
+        $("dashboardMessage").textContent = count
+          ? `${fmt(count)} assignment suggestion(s) are ready. Use Auto Assign when you want to apply them.`
+          : "No assignment suggestions are available right now.";
+      } catch (error) {
+        $("dashboardMessage").textContent = error.message || "Could not build assignment suggestions.";
+      } finally {
+        $("assignmentPanel").classList.add("hidden");
       }
-      if (session) loadAssignmentSuggestions("suggest");
     });
-    $("autoAssignButton").addEventListener("click", () => {
-      if (!previewMode && liveCache_suggestions) {
-        renderLiveSuggestions(liveCache_suggestions);
-        $("assignmentPanel").scrollIntoView({ behavior: "smooth", block: "start" });
-        $("assignButton").click();
-        return;
+    $("autoAssignButton").addEventListener("click", async () => {
+      // Apply through the existing write-back endpoint without rendering the removed Auto Suggest square.
+      if (!confirm("Auto Assign eligible Cotton tasks in WISE now?")) return;
+      $("dashboardMessage").textContent = "Assigning eligible tasks in WISE...";
+      try {
+        const res = await fetch("/api/live-auto-assign", { method: "POST", headers: { "content-type": "application/json" } });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          $("dashboardMessage").textContent = json.message || "Assignment request failed.";
+        } else {
+          const parts = [];
+          if (json.assigned?.length) parts.push(`Assigned ${json.assigned.length} task(s) in WISE`);
+          if (json.skipped?.length) parts.push(`Skipped ${json.skipped.length}`);
+          if (json.errors?.length) parts.push(`${json.errors.length} error(s)`);
+          $("dashboardMessage").textContent = parts.join(". ") + "." || json.message || "Auto Assign completed.";
+        }
+      } catch (err) {
+        $("dashboardMessage").textContent = err.message || "Could not reach the assignment endpoint.";
+      } finally {
+        $("assignmentPanel").classList.add("hidden");
       }
-      if (session) loadAssignmentSuggestions("assign");
     });
     $("autonomousButton").addEventListener("click", () => {
-      if (!previewMode && liveCache_suggestions) {
-        assignmentMode = "autonomous";
-        renderLiveSuggestions(liveCache_suggestions);
-        $("assignmentPanel").scrollIntoView({ behavior: "smooth", block: "start" });
-        $("assignButton").click();
-        return;
-      }
-      if (session) loadAssignmentSuggestions("autonomous");
+      $("assignmentPanel").classList.add("hidden");
+      $("dashboardMessage").textContent = "Autonomous mode is not shown in a panel. Use Auto Assign to apply eligible Cotton assignments.";
     });
     $("assignButton").addEventListener("click", () => {
       if (assignmentMode === "autonomous") {
